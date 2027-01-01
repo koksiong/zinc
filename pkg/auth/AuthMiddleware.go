@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/subtle"
 
 	"github.com/blugelabs/bluge"
 	"github.com/prabhatsharma/zinc/pkg/core"
@@ -15,9 +16,9 @@ func ZincAuthMiddleware(c *gin.Context) {
 	user, password, hasAuth := c.Request.BasicAuth()
 
 	if hasAuth {
-		result, _ := VerifyCredentials(user, password)
+		result, authenticatedUser := VerifyCredentials(user, password)
 		if result {
-			log.Print("auth: success")
+			c.Set("authenticatedRole", authenticatedUser.Role)
 			c.Next()
 		} else {
 			c.AbortWithStatusJSON(401, gin.H{
@@ -33,10 +34,23 @@ func ZincAuthMiddleware(c *gin.Context) {
 	}
 }
 
+// ZincAdminMiddleware must run after ZincAuthMiddleware.
+func ZincAdminMiddleware(c *gin.Context) {
+    if c.GetString("authenticatedRole") != "admin" {
+        c.AbortWithStatusJSON(403, gin.H{"error": "Forbidden"})
+        return
+    }
+    c.Next()
+}
+
 func VerifyCredentials(user, password string) (bool, SimpleUser) {
 
 	var sUser SimpleUser
-	reader, _ := core.ZINC_SYSTEM_INDEX_LIST["_users"].Writer.Reader()
+	reader, err := core.ZINC_SYSTEM_INDEX_LIST["_users"].Writer.Reader()
+    if err != nil {
+        return false, sUser
+    }
+    defer reader.Close()
 	termQuery := bluge.NewTermQuery(user).SetField("_id")
 
 	searchRequest := bluge.NewTopNSearch(1000, termQuery)
@@ -44,7 +58,8 @@ func VerifyCredentials(user, password string) (bool, SimpleUser) {
 	dmi, err := reader.Search(context.Background(), searchRequest)
 	if err != nil {
 		log.Print("error executing search: %v", err)
-	}
+        return false, sUser
+    }
 
 	storedSalt := ""
 	storedPassword := ""
@@ -77,18 +92,17 @@ func VerifyCredentials(user, password string) (bool, SimpleUser) {
 		})
 		if err != nil {
 			log.Print("error accessing stored fields: %v", err)
-		}
+            return false, SimpleUser{}
+        }
 
 		incomingEncryptedPassword := GeneratePassword(password, storedSalt)
 
-		if incomingEncryptedPassword == storedPassword {
+		if storedPassword != "" && subtle.ConstantTimeCompare([]byte(incomingEncryptedPassword), []byte(storedPassword)) == 1 {
 			return true, sUser
 		}
 
 		next, err = dmi.Next()
 	}
 
-	reader.Close()
-
-	return false, sUser
+	return false, SimpleUser{}
 }

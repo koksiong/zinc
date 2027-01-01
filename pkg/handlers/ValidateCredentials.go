@@ -9,7 +9,10 @@ func ValidateCredentials(c *gin.Context) {
 
 	var user auth.ZincUser
 
-	c.BindJSON(&user)
+	if err := c.ShouldBindJSON(&user); err != nil || user.ID == "" || user.Password == "" {
+        c.JSON(400, gin.H{"error": "Invalid credentials request"})
+        return
+    }
 
 	validationResult, loggedInUser := auth.VerifyCredentials(user.ID, user.Password)
 	c.JSON(200, gin.H{

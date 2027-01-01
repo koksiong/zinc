@@ -2,6 +2,7 @@ package routes
 
 import (
 	"log"
+	"os"
 	"time"
 
 	"github.com/gin-contrib/cors"
@@ -17,14 +18,17 @@ import (
 // SetRoutes sets up all gi HTTP API endpoints that can be called by front end
 func SetRoutes(r *gin.Engine) {
 
-	r.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{"*"},
-		AllowMethods:     []string{"GET", "POST", "DELETE", "PUT", "HEAD", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "authorization", "content-type"},
-		ExposeHeaders:    []string{"Content-Length"},
-		AllowCredentials: true,
-		MaxAge:           12 * time.Hour,
-	}))
+	// Same-origin UI needs no CORS. Only enable it for an explicit trusted origin.
+    if origin := os.Getenv("ZINC_CORS_ORIGIN"); origin != "" && origin != "*" {
+        r.Use(cors.New(cors.Config{
+            AllowOrigins: []string{origin},
+            AllowMethods: []string{"GET", "POST", "DELETE", "PUT", "HEAD", "OPTIONS"},
+            AllowHeaders: []string{"Origin", "authorization", "content-type"},
+            ExposeHeaders: []string{"Content-Length"},
+            AllowCredentials: true,
+            MaxAge: 12 * time.Hour,
+        }))
+    }
 
 	// meta service - healthz
 	r.GET("/healthz", v1.GetHealthz)
@@ -38,9 +42,9 @@ func SetRoutes(r *gin.Engine) {
 
 	r.POST("/api/login", handlers.ValidateCredentials)
 
-	r.PUT("/api/user", auth.ZincAuthMiddleware, handlers.CreateUpdateUser)
-	r.DELETE("/api/user/:userID", auth.ZincAuthMiddleware, handlers.DeleteUser)
-	r.GET("/api/users", auth.ZincAuthMiddleware, handlers.GetUsers)
+	r.PUT("/api/user", auth.ZincAuthMiddleware, auth.ZincAdminMiddleware, handlers.CreateUpdateUser)
+	r.DELETE("/api/user/:userID", auth.ZincAuthMiddleware, auth.ZincAdminMiddleware, handlers.DeleteUser)
+	r.GET("/api/users", auth.ZincAuthMiddleware, auth.ZincAdminMiddleware, handlers.GetUsers)
 
 	r.PUT("/api/index", auth.ZincAuthMiddleware, handlers.CreateIndex)
 	r.GET("/api/index", auth.ZincAuthMiddleware, handlers.ListIndexes)
